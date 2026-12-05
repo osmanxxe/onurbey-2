@@ -100,7 +100,7 @@ def screen(D,idx,W=1000,H=1500):
 def render(C,stills=False):
     D=fetch(C['sym'],C.get('day')=='latest'); r,i,j=drawup(D['bars'])
     A_img,A_pb,_=screen(D,i); B_img,B_pb,_=screen(D,j)
-    W,H,FPS=1080,1920,30; CUT,END=10.0,19.5
+    W,H,FPS=1080,1920,30; CUT,END=float(C.get('cut',3.5)),float(C.get('end',11.5))
     pct=(r-1)*100; res=C['amount']*r
     def tl(x):
         x=int(round(x)); mil,rest=divmod(x,1000000); bin_,son=divmod(rest,1000)
@@ -113,6 +113,7 @@ def render(C,stills=False):
     amt=f"{C['amount']:,}".replace(',','.')
     TA=[M.line_img([(C['when_text'],WH)],76),M.line_img([(amt+"₺'Lik",WH)],108),M.line_img([("Almış Olsaydınız",WH),('EMO','🤔'),("‼",(255,40,40))],86)]
     TB=[M.line_img([(C['dur_text'],WH)],78),M.line_img([(tl(res),G)],112),M.line_img([("Olurdu",WH),('EMO','✅'),('EMO','🤑')],92)]
+    HOOK=M.line_img([(amt+'₺ → ',WH),(tl(res),G)],60)
     lab=F('Inter-Black.otf',34); small=F('Inter-Medium.otf',24)
     def rounded(im,rr=34):
         m=Image.new('L',im.size,0); ImageDraw.Draw(m).rounded_rectangle([0,0,im.width-1,im.height-1],rr,fill=255); o=im.convert('RGBA'); o.putalpha(m); return o
@@ -128,15 +129,15 @@ def render(C,stills=False):
         M.paste(base,pill,min(W-24-tw/2,x1+p-tw/2),max(40,y0-p-44),0.6+0.4*M.back(a),a)
     def frame(T):
         base=Image.new('RGBA',(W,H),(0,0,0,255)); t=T if T<CUT else T-CUT; shot,pb=(A_img,A_pb) if T<CUT else (B_img,B_pb)
-        if T<CUT: z=1.0+0.03*(t/CUT); dk=1-0.25*max(0,(t-7)/3)
+        if T<CUT: z=1.0+0.03*(t/CUT); dk=1-0.25*max(0,(t-(CUT-1))/1)
         else: z=1.0+0.03*(t/(END-CUT))+0.05*math.exp(-t*8); dk=1-0.3*M.ease((t-0.15)/0.5)
         im=ImageEnhance.Brightness(shot.resize((int(shot.width*z),int(shot.height*z)),Image.LANCZOS)).enhance(dk)
         ox,oy=W/2-im.width/2,930-im.height/2; base.alpha_composite(rounded(im),(int(ox),int(oy)))
         ys=[1010,1130,1260]
         if T<CUT:
-            glow(base,pb,z,ox,oy,M.ease((t-1.2)/0.4),'EN DÜŞÜK',spot=0.5*M.ease((t-1.0)/0.5))
+            glow(base,pb,z,ox,oy,M.ease((t-0.5)/0.3),'EN DÜŞÜK',spot=0.5*M.ease((t-0.4)/0.4))
             for k,(Lm,y) in enumerate(zip(TA,ys)):
-                kk=(t-0.25-0.18*k)/0.35; M.paste(base,Lm,W/2,y,0.5+0.5*M.back(kk),M.ease(kk*1.5))
+                kk=(t+0.3-0.12*k)/0.25; M.paste(base,Lm,W/2,y,0.5+0.5*M.back(kk),M.ease(kk*1.5))
         else:
             glow(base,pb,z,ox,oy,M.ease((t-0.2)/0.4),'ZİRVE +'+fmtpct(pct),spot=0.85*M.ease((t-0.15)/0.5))
             for k,(Lm,y) in enumerate(zip(TB,ys)):
@@ -145,19 +146,20 @@ def render(C,stills=False):
             kk=(t-1.3)/0.35; M.paste(base,M.SKULL,W/2,1470,0.4+0.6*M.back(kk),M.ease(kk*2))
             fl=max(0,1-t/0.18)
             if fl>0: base.alpha_composite(Image.new('RGBA',(W,H),(255,255,255,int(230*fl**2))))
+        M.paste(base,HOOK,W/2,100,1,1)
         ImageDraw.Draw(base).text((W/2,H-70),"Varsayımsal hesaplama • Yatırım tavsiyesi değildir • Veri: Yahoo Finance (İstanbul saati)",font=small,fill=(140,140,140),anchor='mm')
         fade=min(1,T/0.5) if T<CUT else min(1,(END-T)/0.6)
         if fade<1: base.alpha_composite(Image.new('RGBA',(W,H),(0,0,0,int(255*(1-max(0,fade))))))
         return base.convert('RGB')
     if stills:
-        frame(3.0).save('still_3.0.jpg',quality=88); frame(12.0).save('still_12.0.jpg',quality=88); print(json.dumps(dict(pct=round(pct,2),result=tl(res)),ensure_ascii=False)); return
+        frame(1.0).save('still_a.jpg',quality=88); frame(CUT+2.0).save('still_b.jpg',quality=88); print(json.dumps(dict(pct=round(pct,2),result=tl(res)),ensure_ascii=False)); return
     def part(a,b,out):
         p=subprocess.Popen(['ffmpeg','-y','-loglevel','error','-f','rawvideo','-pix_fmt','rgb24','-s',f'{W}x{H}','-r',str(FPS),'-i','-','-c:v','libx264','-crf','18','-preset','veryfast','-pix_fmt','yuv420p',out],stdin=subprocess.PIPE)
         for q in range(round(a*FPS),round(b*FPS)): p.stdin.write(frame(q/FPS).tobytes())
         p.stdin.close(); return p.wait()
     from concurrent.futures import ProcessPoolExecutor
     import multiprocessing as mp
-    parts=[(0,5,'p0.mp4'),(5,10,'p1.mp4'),(10,15,'p2.mp4'),(15,END,'p3.mp4')]
+    q=END/4; parts=[(round(k*q,2),(round((k+1)*q,2) if k<3 else END),f'p{k}.mp4') for k in range(4)]
     ctx=mp.get_context('fork'); global _part; _part=part
     with ProcessPoolExecutor(4,mp_context=ctx) as ex: assert all(x==0 for x in ex.map(_call,parts))
     open('parts.txt','w').write(''.join(f"file {p[2]}\n" for p in parts))
@@ -193,13 +195,13 @@ def find_drop(P,sr=44100):
 def audio(C,out,CUT,END,sr=44100):
     P=load(C['phonk']); I=load(C['intro']); drop=find_drop(P,sr)
     N=int(END*sr); o=np.zeros((N,2)); st=2.0
-    seg=I[int(st*sr):int(st*sr)+int(9.9*sr)]; t=np.arange(len(seg))/sr
-    env=np.clip(t/0.6,0,1)*np.clip((9.9-t)/0.35,0,1); o[:len(seg)]+=seg*env[:,None]*(0.12/(np.sqrt((seg**2).mean())+1e-6))
+    L=CUT-0.1; seg=I[int(st*sr):int(st*sr)+int(L*sr)]; t=np.arange(len(seg))/sr
+    env=np.clip(t/0.6,0,1)*np.clip((L-t)/0.35,0,1); o[:len(seg)]+=seg*env[:,None]*(0.12/(np.sqrt((seg**2).mean())+1e-6))
     ps=P[int((drop-0.03)*sr):][:N-int(CUT*sr)]; t2=np.arange(len(ps))/sr; env2=np.clip((len(ps)/sr-t2)/1.0,0,1)
     o[int(CUT*sr):int(CUT*sr)+len(ps)]+=ps*env2[:,None]*(0.30/(np.sqrt((ps**2).mean())+1e-6))
     rng=np.random.default_rng(1); n=int(1.6*sr); tt=np.arange(n)/sr; x=rng.standard_normal(n); y=np.zeros(n); s=0; a=np.linspace(.01,.4,n)
     for i in range(n): s+=a[i]*(x[i]-s); y[i]=s
-    o[int(8.3*sr):int(8.3*sr)+n]+=(y*(tt/1.6)**2.5*0.35)[:,None]
+    o[int(max(0,CUT-1.7)*sr):int(max(0,CUT-1.7)*sr)+n]+=(y*(tt/1.6)**2.5*0.35)[:,None]
     n=int(2*sr); tt=np.arange(n)/sr; f=28+100*np.exp(-tt*8); bm=np.tanh(np.sin(2*np.pi*np.cumsum(f)/sr)*np.exp(-tt*1.6)*1.5)*0.45
     o[int(CUT*sr):int(CUT*sr)+n]+=bm[:,None]; o=np.tanh(o*1.1)/np.tanh(1.1); o=o/np.abs(o).max()*0.93
     wv=wave.open(out,'wb'); wv.setnchannels(2); wv.setsampwidth(2); wv.setframerate(sr); wv.writeframes((o*32767).astype(np.int16).tobytes()); wv.close()
